@@ -37,7 +37,7 @@ Referência validada: Fase 1 Azure em `/home/wmaldonado/lab/agents/azure-enterpr
   - [x] Atualizar `PENDENCIAS.md` + `DIARIO_DESENVOLVIMENTO.md` + commit + push
   - [ ] Apply real contra AWS **pendente do Waldemar**: secrets reais via `TF_VAR_*`/GitHub Secrets + credenciais AWS (nenhum `plan`/`apply` rodado nesta sub-atividade)
 
-- [ ] **Sub-atividade 4 — GitHub Actions + README.md**
+- [ ] **Sub-atividade 4 — GitHub Actions + README.md** [EM ANDAMENTO]
   - [ ] `.github/workflows/ci.yml`
   - [ ] `.github/workflows/infra-apply.yml`
   - [ ] `.github/workflows/infra-destroy.yml`

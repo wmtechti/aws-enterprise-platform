@@ -1,0 +1,161 @@
+name: Infra Apply (Terraform AWS)
+
+# Manual-only workflow. Never runs on push/tag.
+#
+# What it does: fmt check -> validate -> plan (always) -> apply ONLY when
+# the `confirm_apply` input is exactly `true`.
+#
+# Remote state: versions.tf deliberately leaves the S3 backend commented
+# out (bootstrap needed). Behaviour chosen here (simple and explicit):
+#   - If vars.TF_BACKEND_BUCKET is non-empty, init runs with the S3 backend
+#     supplied via -backend-config (bucket/key/region/dynamodb_table) — see
+#     vars TF_BACKEND_KEY / TF_BACKEND_REGION / TF_BACKEND_DYNAMODB_TABLE.
+#   - Otherwise init runs with -backend=false (local/ephemeral state; good
+#     for a first validation plan, NOT for a real shared apply).
+# Documented in README.md ("Terraform: bootstrap do backend S3").
+#
+# AWS auth — OIDC preferred, access keys as fallback:
+#   Preferred: set vars.AWS_OIDC_ROLE_ARN (IAM role with a GitHub OIDC trust
+#   for this repo) and leave the key secrets EMPTY. The workflow then uses
+#   aws-actions/configure-aws-credentials@v4 with role-to-assume + OIDC.
+#   Fallback: set secrets AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY (IAM
+#   user restricted to this project's resources) and leave AWS_OIDC_ROLE_ARN
+#   empty — configure-aws-credentials falls back to those static keys.
+#
+# Secrets used (never log them, never commit real values):
+#   AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY  fallback auth (see above)
+#   TF_VAR_external_database_url               only when enable_managed_db=false
+#   TF_VAR_jwt_secret                          JWT signing secret
+#   TF_VAR_db_password                         only when enable_managed_db=true
+#
+# Variables used (non-secret):
+#   AWS_REGION (default us-east-1), AWS_OIDC_ROLE_ARN (optional, preferred),
+#   TF_ENABLE_MANAGED_DB (default false; the `enable_managed_db` input, when
+#   given, overrides it), TF_BACKEND_BUCKET / TF_BACKEND_KEY /
+#   TF_BACKEND_REGION / TF_BACKEND_DYNAMODB_TABLE (optional remote state).
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_apply:
+        description: "Already reviewed the plan? Type true to run terraform apply after planning"
+        type: boolean
+        required: false
+        default: false
+      enable_managed_db:
+        description: "Create managed RDS PostgreSQL (true) or use external DB via Secrets Manager (false)"
+        type: boolean
+        required: false
+        default: false
+      region:
+        description: "AWS region (leave empty to use vars.AWS_REGION / default us-east-1)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: infra-apply
+  cancel-in-progress: false
+
+jobs:
+  terraform:
+    name: Terraform plan/apply (AWS)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    env:
+      AWS_REGION: ${{ inputs.region || vars.AWS_REGION || 'us-east-1' }}
+      TF_VAR_aws_region: ${{ inputs.region || vars.AWS_REGION || 'us-east-1' }}
+      TF_VAR_enable_managed_db: ${{ inputs.enable_managed_db || vars.TF_ENABLE_MANAGED_DB || 'false' }}
+      TF_VAR_external_database_url: ${{ secrets.TF_VAR_external_database_url }}
+      TF_VAR_jwt_secret: ${{ secrets.TF_VAR_jwt_secret }}
+      TF_VAR_db_password: ${{ secrets.TF_VAR_db_password }}
+      WORKING_DIR: infra/terraform
+    steps:
+      - uses: actions/checkout@v4
+
+      # OIDC path (preferred): role-to-assume comes from a non-secret variable.
+      # If AWS_OIDC_ROLE_ARN is empty, this step falls back to the static key
+      # secrets below (documented fallback). Mixing both is allowed by the
+      # action, but configuring only one method is recommended.
+      - name: Configure AWS credentials (OIDC preferred, keys fallback)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ vars.AWS_OIDC_ROLE_ARN }}
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          # role-session-name is optional; omitted to keep the fallback simple.
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Terraform fmt check
+        working-directory: ${{ env.WORKING_DIR }}
+        run: terraform fmt -check -diff
+
+      # Simple documented behaviour: remote S3 state when the bucket var is
+      # set, otherwise -backend=false (validation only). See header comment.
+      - name: Terraform init
+        working-directory: ${{ env.WORKING_DIR }}
+        env:
+          TF_BACKEND_BUCKET: ${{ vars.TF_BACKEND_BUCKET }}
+          TF_BACKEND_KEY: ${{ vars.TF_BACKEND_KEY }}
+          TF_BACKEND_REGION: ${{ vars.TF_BACKEND_REGION }}
+          TF_BACKEND_DYNAMODB_TABLE: ${{ vars.TF_BACKEND_DYNAMODB_TABLE }}
+        run: |
+          if [ -n "${TF_BACKEND_BUCKET}" ]; then
+            terraform init -input=false \
+              -backend-config="bucket=${TF_BACKEND_BUCKET}" \
+              -backend-config="key=${TF_BACKEND_KEY:-aws-enterprise-platform/terraform.tfstate}" \
+              -backend-config="region=${TF_BACKEND_REGION:-${AWS_REGION}}" \
+              -backend-config="dynamodb_table=${TF_BACKEND_DYNAMODB_TABLE:-}" \
+              -backend-config="encrypt=true"
+            echo "Init: S3 remote backend (bucket=${TF_BACKEND_BUCKET})." >> "$GITHUB_STEP_SUMMARY"
+          else
+            terraform init -backend=false -input=false
+            echo "Init: -backend=false (vars.TF_BACKEND_BUCKET empty — validation only, no shared state)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Terraform validate
+        working-directory: ${{ env.WORKING_DIR }}
+        run: terraform validate
+
+      - name: Terraform plan
+        working-directory: ${{ env.WORKING_DIR }}
+        run: terraform plan -input=false -out=tfplan
+
+      - name: Upload plan artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan
+          path: infra/terraform/tfplan
+          if-no-files-found: error
+          retention-days: 7
+
+      # Apply only on explicit confirmation. The saved plan is reused so
+      # what was reviewed is exactly what gets applied.
+      - name: Terraform apply
+        if: ${{ inputs.confirm_apply }}
+        working-directory: ${{ env.WORKING_DIR }}
+        run: terraform apply -input=false tfplan
+
+      - name: Outputs to step summary
+        if: ${{ inputs.confirm_apply }}
+        working-directory: ${{ env.WORKING_DIR }}
+        run: |
+          {
+            echo "## Terraform outputs (AWS)"
+            echo ""
+            echo '```'
+            terraform output || true
+            echo '```'
+            echo ""
+            echo "ECR repository URL e ALB DNS ficam nas linhas ecr_repository_url / alb_dns_name acima."
+          } >> "$GITHUB_STEP_SUMMARY"

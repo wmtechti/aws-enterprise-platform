@@ -1,0 +1,222 @@
+name: Deploy (AWS ECS Fargate + ECR)
+
+# Builds backend + frontend images, pushes both to ECR, registers a NEW ECS
+# task-definition revision for the backend with the freshly pushed image,
+# points the ECS service at that revision, and smoke-tests GET /health on
+# the ALB. (Strategy: new revision + service update — better than relying
+# on mutable :latest alone; the images are ALSO tagged :latest so a manual
+# force-new-deployment works as a fallback.)
+#
+# ECR repositories:
+#   - backend:  created by Terraform (infra/terraform/ecr.tf). Its name is
+#     vars.AWS_ECR_REPOSITORY_BACKEND (default: servicedesk-backend).
+#   - frontend: Terraform (Sub-atividade 3) created ONLY the backend repo.
+#     This workflow pushes to vars.AWS_ECR_REPOSITORY_FRONTEND (default:
+#     servicedesk-frontend) in the SAME registry/account. The frontend repo
+#     must exist before the first deploy (push fails otherwise): create it
+#     once with `aws ecr create-repository --repository-name servicedesk-frontend`
+#     or extend ecr.tf to manage it — deliberately NOT changed in Sub-atividade 4
+#     to avoid touching validated Terraform for a demo-only repo. The
+#     frontend image is pushed but NOT yet wired to a task/service (Sub-3
+#     decision: only the backend sits behind the ALB; VITE_API_BASE_URL is
+#     baked at build time, so the frontend needs the ALB DNS first).
+#
+# AWS auth — OIDC preferred, access keys as fallback (same as infra-*.yml):
+#   Preferred: vars.AWS_OIDC_ROLE_ARN (+ id-token: write). Fallback: secrets
+#   AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY. Configure only one method.
+#
+# Variables used (non-secret — see README "GitHub Actions"):
+#   AWS_REGION                    e.g. us-east-1 (default if empty)
+#   AWS_OIDC_ROLE_ARN             IAM role ARN for OIDC (preferred auth)
+#   AWS_ECR_REPOSITORY_BACKEND    e.g. servicedesk-backend
+#   AWS_ECR_REPOSITORY_FRONTEND   e.g. servicedesk-frontend
+#   AWS_ECS_CLUSTER               e.g. servicedesk-aws-dev-cluster (terraform output ecs_cluster_name)
+#   AWS_ECS_SERVICE               e.g. servicedesk-aws-dev-backend (terraform output ecs_service_name)
+#   VITE_API_BASE_URL             e.g. http://<alb_dns_name> (backend origin baked into the frontend build)
+#
+# Secrets used: AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY (fallback auth only).
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag to build/push (default: latest)"
+        type: string
+        required: true
+        default: "latest"
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build, push to ECR and deploy backend to ECS
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    environment: production
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      AWS_ECR_REPOSITORY_BACKEND: ${{ vars.AWS_ECR_REPOSITORY_BACKEND || 'servicedesk-backend' }}
+      AWS_ECR_REPOSITORY_FRONTEND: ${{ vars.AWS_ECR_REPOSITORY_FRONTEND || 'servicedesk-frontend' }}
+      AWS_ECS_CLUSTER: ${{ vars.AWS_ECS_CLUSTER }}
+      AWS_ECS_SERVICE: ${{ vars.AWS_ECS_SERVICE }}
+      # Build-time: the browser calls the backend at this origin. In the demo
+      # this is the ALB DNS (http://<alb_dns_name>), no trailing /api because
+      # the frontend appends paths like /health itself (see frontend/src/App.tsx).
+      VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # workflow_dispatch carries inputs.image_tag; a tag push has no inputs,
+      # so fall back to the tag name (e.g. v0.1.0).
+      - name: Resolve image tag and require ECS vars
+        id: tag
+        run: |
+          TAG="${{ inputs.image_tag || github.ref_name }}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Image tag: ${TAG}"
+          if [ -z "${AWS_ECS_CLUSTER}" ] || [ -z "${AWS_ECS_SERVICE}" ]; then
+            echo "::error::vars.AWS_ECS_CLUSTER / vars.AWS_ECS_SERVICE are empty — set them from the Terraform outputs (ecs_cluster_name / ecs_service_name) before deploying."
+            exit 1
+          fi
+
+      # OIDC preferred; static keys as documented fallback (see header).
+      - name: Configure AWS credentials (OIDC preferred, keys fallback)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ vars.AWS_OIDC_ROLE_ARN }}
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+
+      - name: Login to ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+        with:
+          mask-password: "true"
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.ecr-login.outputs.registry }}/${{ env.AWS_ECR_REPOSITORY_BACKEND }}:${{ steps.tag.outputs.tag }}
+            ${{ steps.ecr-login.outputs.registry }}/${{ env.AWS_ECR_REPOSITORY_BACKEND }}:latest
+
+      # VITE_API_BASE_URL is baked into the JS at build time (build-arg in the
+      # frontend Dockerfile). It must be the ALB origin — never localhost for
+      # a public deploy. If the var is empty the image falls back to the
+      # Dockerfile default (http://localhost:5000) and will not work publicly.
+      - name: Build and push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          push: true
+          build-args: |
+            VITE_API_BASE_URL=${{ env.VITE_API_BASE_URL }}
+          tags: |
+            ${{ steps.ecr-login.outputs.registry }}/${{ env.AWS_ECR_REPOSITORY_FRONTEND }}:${{ steps.tag.outputs.tag }}
+            ${{ steps.ecr-login.outputs.registry }}/${{ env.AWS_ECR_REPOSITORY_FRONTEND }}:latest
+
+      # Register a new task-definition revision with the new backend image,
+      # keeping every other field (env, secrets valueFrom ARNs, logs, role
+      # ARNs) exactly as currently deployed. This is the robust path — it
+      # does not depend on the mutability of :latest.
+      - name: Register new backend task definition revision
+        id: task-def
+        env:
+          BACKEND_IMAGE: ${{ steps.ecr-login.outputs.registry }}/${{ env.AWS_ECR_REPOSITORY_BACKEND }}:${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          CURRENT_ARN="$(aws ecs describe-services \
+            --cluster "${AWS_ECS_CLUSTER}" --services "${AWS_ECS_SERVICE}" \
+            --query 'services[0].taskDefinition' --output text)"
+          echo "Current task definition: ${CURRENT_ARN}"
+          aws ecs describe-task-definition --task-definition "${CURRENT_ARN}" \
+            --query 'taskDefinition' > current-task-def.json
+          # Swap the backend container image, drop read-only/output fields.
+          python3 - <<'PY'
+          import json, os
+          image = os.environ["BACKEND_IMAGE"]
+          with open("current-task-def.json") as f:
+              td = json.load(f)
+          for key in ("taskDefinitionArn", "revision", "status", "requiresAttributes", "compatibilities", "registeredAt", "registeredBy"):
+              td.pop(key, None)
+          replaced = False
+          for container in td.get("containerDefinitions", []):
+              if container.get("name") == "backend":
+                  container["image"] = image
+                  replaced = True
+          if not replaced:
+              raise SystemExit("container 'backend' not found in task definition")
+          with open("new-task-def.json", "w") as f:
+              json.dump(td, f)
+          print(f"backend image -> {image}")
+          PY
+          echo "Task definition prepared with ${BACKEND_IMAGE}"
+          NEW_ARN="$(aws ecs register-task-definition --cli-input-json file://new-task-def.json \
+            --query 'taskDefinition.taskDefinitionArn' --output text)"
+          echo "New task definition: ${NEW_ARN}"
+          echo "arn=${NEW_ARN}" >> "$GITHUB_OUTPUT"
+
+      # Point the service at the new revision. (Fallback if you skipped the
+      # revision step: `aws ecs update-service --force-new-deployment` after
+      # pushing :latest — tasks re-pull the mutable tag.)
+      - name: Update ECS service to the new revision
+        run: |
+          aws ecs update-service \
+            --cluster "${AWS_ECS_CLUSTER}" \
+            --service "${AWS_ECS_SERVICE}" \
+            --task-definition "${{ steps.task-def.outputs.arn }}" \
+            --force-new-deployment
+
+      - name: Wait for ECS service to stabilise
+        run: |
+          echo "Waiting for ${AWS_ECS_SERVICE} on ${AWS_ECS_CLUSTER} to become stable (up to ~10 min)..."
+          aws ecs wait services-stable \
+            --cluster "${AWS_ECS_CLUSTER}" --services "${AWS_ECS_SERVICE}"
+
+      # ALB DNS comes from vars.VITE_API_BASE_URL (http://<alb_dns_name>).
+      # The health endpoint is at the origin root: GET /health.
+      - name: Smoke test /health
+        run: |
+          BASE="${VITE_API_BASE_URL%/}"
+          for candidate in "${BASE}" "http://${VITE_API_BASE_URL}"; do
+            URL="${candidate%/}/health"
+            echo "Polling ${URL} (up to ~2 min)..."
+            for i in $(seq 1 12); do
+              if curl -sf "${URL}" > /dev/null; then
+                echo "/health OK on attempt ${i}: ${URL}"
+                exit 0
+              fi
+              echo "attempt ${i}: not ready yet"
+              sleep 10
+            done
+          done
+          echo "::error::/health did not return 200 after ~2 minutes (check vars.VITE_API_BASE_URL = http://<alb_dns_name> and the ECS service logs in CloudWatch)."
+          exit 1
+
+      - name: Summary
+        run: |
+          {
+            echo "## Deploy (AWS ECS)"
+            echo ""
+            echo "- Backend image: \`${{ steps.ecr-login.outputs.registry }}/${AWS_ECR_REPOSITORY_BACKEND}:${{ steps.tag.outputs.tag }}\`"
+            echo "- Frontend image: \`${{ steps.ecr-login.outputs.registry }}/${AWS_ECR_REPOSITORY_FRONTEND}:${{ steps.tag.outputs.tag }}\` (pushed only — no frontend task/service yet)"
+            echo "- Task definition: \`${{ steps.task-def.outputs.arn }}\`"
+            echo "- Service: \`${AWS_ECS_SERVICE}\` on cluster \`${AWS_ECS_CLUSTER}\` (${AWS_REGION})"
+          } >> "$GITHUB_STEP_SUMMARY"
