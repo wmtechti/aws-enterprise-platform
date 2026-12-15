@@ -1,0 +1,23 @@
+# Copy to terraform.tfvars (gitignored) or supply via TF_VAR_* env vars.
+# NEVER put a real password/secret in a committed file — this example only
+# has empty/generic placeholders.
+
+aws_region  = "us-east-1"
+project_name = "servicedesk-aws"
+environment  = "dev"
+
+backend_image = "" # empty = ECR repo URL + image_tag; deploy.yml (Sub4) fills this
+image_tag     = "latest"
+
+ecs_cpu       = "512"
+ecs_memory    = "1024"
+desired_count = 1
+
+enable_managed_db = false
+# external_database_url = "" # sensitive: supply via TF_VAR_external_database_url
+# jwt_secret = ""            # sensitive: supply via TF_VAR_jwt_secret
+# db_password = ""           # sensitive, required only if enable_managed_db=true
+
+db_instance_class = "db.t4g.micro"
+db_name           = "servicedesk"
+db_username       = "servicedeskadmin"

@@ -24,3 +24,16 @@
 **Pendências:** Sub-atividade 3 — Terraform AWS em `infra/terraform/`; Sub-atividade 4 — GitHub Actions + README. Artefatos locais (`bin`/`obj` root-owned do teste Docker) ficam cobertos por `.gitignore` e não foram commitados.
 
 ---
+## 2026-12-15 — Sub-atividade 3: Terraform AWS ECS Fargate/ALB/ECR (Fase 2 AWS)
+
+**Contexto:** Infra AWS em `infra/terraform/` espelhando a organização da Fase 1 Azure (main/variables/outputs/app/database/secrets/storage/monitoring), provider `hashicorp/aws ~> 5.0` (resolvido 5.100.0), sem backend remoto configurado (S3+DynamoDB só como exemplo comentado em `versions.tf`).
+
+**O que foi feito:** VPC `10.0.0.0/16` com TODAS as subnets públicas em >=2 AZs + IGW/rota; `alb-sg` (80 aberto) e `ecs-sg` (8080 só do ALB); ECR (scan on push + lifecycle); CloudWatch `/ecs/servicedesk-aws` (14d); Secrets Manager `database-url`/`jwt-secret`; IAM execution role (AmazonECSTaskExecutionRolePolicy + GetSecretValue só nesses secrets + logs) e task role mínima; cluster/task/service Fargate (512/1024, backend :8080, secrets via `valueFrom`, awslogs) atrás de ALB+TG (`/health` 200)+listener :80; S3 anexos (versioning + block public access total); RDS PostgreSQL 16 condicional; `terraform.tfvars.example` e `README.md` do módulo.
+
+**Decisões:** Subnets públicas + `assign_public_ip=true` para evitar custo de NAT Gateway no modo demo (documentado em `network.tf`, hardening futuro = privadas+NAT); `enable_managed_db=false` default usando `external_database_url` via Secrets Manager (custo mínimo), `true` cria `db.t4g.micro` não-público com SG só do ecs-sg; secrets sem valor real no código — `secret_version` só via var sensitive (`count` quando não-vazia), input vazio cria só a shell; só backend atrás do ALB nesta sub — frontend fica para Sub4/deploy porque `VITE_API_BASE_URL` é baked no build e precisa do DNS do ALB; `FARGATE`/`map_public_ip_on_launch` são os nomes da API do provider 5.x (validate corrigiu).
+
+**Validações (resultados reais):** via `hashicorp/terraform:1.9` — `fmt -recursive` OK, `init -backend=false` OK (aws v5.100.0, lock file gerado), `validate` → `Success! The configuration is valid.`, `fmt -check` exit 0. Nenhum `plan`/`apply` contra AWS real (sem credenciais).
+
+**Pendências:** Apply real + secrets reais (`TF_VAR_external_database_url`, `TF_VAR_jwt_secret`, credenciais AWS) dependem do Waldemar; Sub-atividade 4 — GitHub Actions (`ci`/`infra-apply`/`infra-destroy`/`deploy`) + README completo.
+
+---

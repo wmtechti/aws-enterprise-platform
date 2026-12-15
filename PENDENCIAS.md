@@ -3,7 +3,7 @@
 Checklist das sub-atividades da Fase 2. Atualizar a cada sub-atividade concluída.
 Referência validada: Fase 1 Azure em `/home/wmaldonado/lab/agents/azure-enterprise-platform`.
 
-**Status Fase 2: EM ANDAMENTO** (Sub-atividades 1–2 concluídas).
+**Status Fase 2: EM ANDAMENTO** (Sub-atividades 1–3 concluídas).
 
 ## Sub-atividades
 
@@ -23,18 +23,19 @@ Referência validada: Fase 1 Azure em `/home/wmaldonado/lab/agents/azure-enterpr
   - [x] Validar `docker compose up --build -d` (`/health` 200) + `docker compose down`
   - [x] Atualizar `PENDENCIAS.md` + `DIARIO_DESENVOLVIMENTO.md` + commit + push
 
-- [ ] **Sub-atividade 3 — Terraform AWS em `infra/terraform/`**
-  - [ ] VPC com subnets públicas (sem NAT p/ demo)
-  - [ ] ECR
-  - [ ] ECS cluster/task/service Fargate
-  - [ ] ALB + Target Group + Listener HTTP
-  - [ ] S3
-  - [ ] Secrets Manager
-  - [ ] CloudWatch log group
-  - [ ] Variável `enable_managed_db=false` + `external_database_url`
-  - [ ] Quando `true`, `aws_db_instance` PostgreSQL
-  - [ ] Validar `terraform fmt -check` + `terraform validate` via `hashicorp/terraform:1.9`
-  - [ ] Atualizar `PENDENCIAS.md` + `DIARIO_DESENVOLVIMENTO.md` + commit + push
+- [x] **Sub-atividade 3 — Terraform AWS em `infra/terraform/`** (CONCLUÍDO)
+  - [x] VPC com subnets públicas (sem NAT p/ demo)
+  - [x] ECR
+  - [x] ECS cluster/task/service Fargate
+  - [x] ALB + Target Group + Listener HTTP
+  - [x] S3
+  - [x] Secrets Manager
+  - [x] CloudWatch log group
+  - [x] Variável `enable_managed_db=false` + `external_database_url`
+  - [x] Quando `true`, `aws_db_instance` PostgreSQL
+  - [x] Validar `terraform fmt -check` + `terraform validate` via `hashicorp/terraform:1.9`
+  - [x] Atualizar `PENDENCIAS.md` + `DIARIO_DESENVOLVIMENTO.md` + commit + push
+  - [ ] Apply real contra AWS **pendente do Waldemar**: secrets reais via `TF_VAR_*`/GitHub Secrets + credenciais AWS (nenhum `plan`/`apply` rodado nesta sub-atividade)
 
 - [ ] **Sub-atividade 4 — GitHub Actions + README.md**
   - [ ] `.github/workflows/ci.yml`
@@ -48,4 +49,4 @@ Referência validada: Fase 1 Azure em `/home/wmaldonado/lab/agents/azure-enterpr
 ---
 
 ## Próxima ação
-Iniciar Sub-atividade 3 — Terraform AWS em `infra/terraform/`.
+Iniciar Sub-atividade 4 — GitHub Actions + README.md. Apply real do Terraform (secrets reais + credenciais AWS) depende do Waldemar.
