@@ -37,3 +37,16 @@
 **Pendências:** Apply real + secrets reais (`TF_VAR_external_database_url`, `TF_VAR_jwt_secret`, credenciais AWS) dependem do Waldemar; Sub-atividade 4 — GitHub Actions (`ci`/`infra-apply`/`infra-destroy`/`deploy`) + README completo.
 
 ---
+## 2026-12-15 — Sub-atividade 4: GitHub Actions + README (Fase 2 AWS — FINAL)
+
+**Contexto:** Fechamento da Fase 2 espelhando os 4 workflows + README da Fase 1 Azure, adaptados Azure→AWS (sem credenciais Azure, sem segredo/IP real — repo público).
+
+**O que foi feito:** `ci.yml` (backend .NET 8 restore/build/test Release, frontend Node 22 `npm ci`+build, docker build-only backend+frontend, terraform `fmt`/`init -backend=false`/`validate`; sem lint como gate); `infra-apply.yml` (dispatch `confirm_apply`/`enable_managed_db`/`region`, plan sempre + apply do plano salvo só com confirmação, outputs no step summary); `infra-destroy.yml` (guarda digitar exatamente `destroy`); `deploy.yml` (dispatch `image_tag` + tags `v*`, build/push ECR backend+frontend, nova revision ECS, smoke `/health`); `README.md` completo (Escopo e Contexto 5 campos, Mermaid AWS, run local, Terraform/bootstrap, tabelas exatas Secrets/Variables, autoria linkando `AUTORIA_IA.md`, limitações demo).
+
+**Decisões:** Auth AWS = OIDC preferido (`vars.AWS_OIDC_ROLE_ARN` + `id-token: write`) com fallback documentado para `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` (configurar um método só); init simples = backend S3 via `-backend-config` se `vars.TF_BACKEND_BUCKET` setado, senão `-backend=false`; deploy ECS = nova task-definition revision com a imagem `:tag` (preserva env/secrets `valueFrom`/roles; falhar se vars ECS vazias) + `update-service`/`services-stable`, imagens também `:latest` como fallback `force-new-deployment`; frontend com `VITE_API_BASE_URL` build-arg = origin do ALB (`vars.VITE_API_BASE_URL`, o app anexa `/health`); `ecr.tf` da Sub-3 cria só o repo backend — `deploy.yml` publica frontend em `servicedesk-frontend` no mesmo registry (repo precisa existir/`aws ecr create-repository`; Terraform validado **não** alterado).
+
+**Validações (resultados reais):** YAML dos 4 workflows via `python yaml.safe_load` OK (jobs/triggers conferidos); scan sem segredo/IP real e cruzamento `vars.`/`secrets.` dos workflows × README (17/17 documentados); push `28ff1c6` disparou o CI `49568994212` → `completed/success` em 1m35s (backend test+build, frontend build, docker build-only ×2, terraform fmt/validate — único aviso: Node 20 deprecated forçado p/ 24 nos actions).
+
+**Pendências:** Só humanas — primeiro apply real, secrets/`TF_VAR_*` no GitHub, bootstrap S3/DynamoDB, criar repo ECR frontend e vars de outputs (`AWS_ECS_*`/`VITE_API_BASE_URL`); limitações demo mantidas (subnets públicas sem NAT, HTTP sem ACM, frontend sem service próprio). **Fase 2 CONCLUÍDA (Sub-atividades 1–4).**
+
+---

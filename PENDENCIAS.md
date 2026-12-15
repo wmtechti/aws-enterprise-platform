@@ -3,7 +3,7 @@
 Checklist das sub-atividades da Fase 2. Atualizar a cada sub-atividade concluída.
 Referência validada: Fase 1 Azure em `/home/wmaldonado/lab/agents/azure-enterprise-platform`.
 
-**Status Fase 2: EM ANDAMENTO** (Sub-atividades 1–3 concluídas).
+**Status Fase 2: CONCLUÍDA** (Sub-atividades 1–4 concluídas; apply real pendente do Waldemar).
 
 ## Sub-atividades
 
@@ -37,16 +37,17 @@ Referência validada: Fase 1 Azure em `/home/wmaldonado/lab/agents/azure-enterpr
   - [x] Atualizar `PENDENCIAS.md` + `DIARIO_DESENVOLVIMENTO.md` + commit + push
   - [ ] Apply real contra AWS **pendente do Waldemar**: secrets reais via `TF_VAR_*`/GitHub Secrets + credenciais AWS (nenhum `plan`/`apply` rodado nesta sub-atividade)
 
-- [ ] **Sub-atividade 4 — GitHub Actions + README.md** [EM ANDAMENTO]
-  - [ ] `.github/workflows/ci.yml`
-  - [ ] `.github/workflows/infra-apply.yml`
-  - [ ] `.github/workflows/infra-destroy.yml`
-  - [ ] `.github/workflows/deploy.yml` (ECS Fargate + ECR)
-  - [ ] `README.md` completo (Escopo e Contexto, Mermaid AWS, instruções locais, lista exata Secrets/Variables)
-  - [ ] Verificar `gh run list` do `ci.yml`
-  - [ ] Atualizar `PENDENCIAS.md` + `DIARIO_DESENVOLVIMENTO.md` + commit + push
+- [x] **Sub-atividade 4 — GitHub Actions + README.md** (CONCLUÍDO)
+  - [x] `.github/workflows/ci.yml`
+  - [x] `.github/workflows/infra-apply.yml`
+  - [x] `.github/workflows/infra-destroy.yml`
+  - [x] `.github/workflows/deploy.yml` (ECS Fargate + ECR)
+  - [x] `README.md` completo (Escopo e Contexto, Mermaid AWS, instruções locais, lista exata Secrets/Variables)
+  - [x] Verificar `gh run list` do `ci.yml` (run 49568994212 `completed/success`)
+  - [x] Atualizar `PENDENCIAS.md` + `DIARIO_DESENVOLVIMENTO.md` + commit + push
+  - [ ] Apply real / secrets reais / bootstrap S3+DynamoDB / repo ECR `servicedesk-frontend` **pendentes do Waldemar** (nenhum recurso AWS criado; ver README "Pendências abertas")
 
 ---
 
 ## Próxima ação
-Iniciar Sub-atividade 4 — GitHub Actions + README.md. Apply real do Terraform (secrets reais + credenciais AWS) depende do Waldemar.
+Fase 2 concluída (Sub-atividades 1–4). Pendências abertas são só humanas: primeiro `terraform apply` real, credenciais/secrets no GitHub (OIDC `AWS_OIDC_ROLE_ARN` preferido ou chaves fallback + `TF_VAR_*`), bootstrap do backend S3/DynamoDB, criar o repo ECR `servicedesk-frontend` e definir `AWS_ECS_CLUSTER`/`AWS_ECS_SERVICE`/`VITE_API_BASE_URL` a partir dos outputs — decisão do Waldemar.
