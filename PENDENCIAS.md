@@ -3,7 +3,7 @@
 Checklist das sub-atividades da Fase 2. Atualizar a cada sub-atividade concluída.
 Referência validada: Fase 1 Azure em `/home/wmaldonado/lab/agents/azure-enterprise-platform`.
 
-**Status Fase 2: EM ANDAMENTO** (Sub-atividade 1 concluída).
+**Status Fase 2: EM ANDAMENTO** (Sub-atividades 1–2 concluídas).
 
 ## Sub-atividades
 
@@ -15,13 +15,13 @@ Referência validada: Fase 1 Azure em `/home/wmaldonado/lab/agents/azure-enterpr
   - [x] `DIARIO_DESENVOLVIMENTO.md`
   - [x] Commit + push `main`
 
-- [ ] **Sub-atividade 2 — Núcleo App + Docker**
-  - [ ] Reaproveitar `backend/`, `frontend/`, `docker-compose.yml` do `azure-enterprise-platform` (sem `bin`/`obj`/`node_modules`)
-  - [ ] Adaptar para AWS Service Desk
-  - [ ] Validar `dotnet test`
-  - [ ] Validar `npm run build`
-  - [ ] Validar `docker compose up --build -d` (`/health` 200) + `docker compose down`
-  - [ ] Atualizar `PENDENCIAS.md` + `DIARIO_DESENVOLVIMENTO.md` + commit + push
+- [x] **Sub-atividade 2 — Núcleo App + Docker** (CONCLUÍDO)
+  - [x] Reaproveitar `backend/`, `frontend/`, `docker-compose.yml` do `azure-enterprise-platform` (sem `bin`/`obj`/`node_modules`)
+  - [x] Adaptar para AWS Service Desk
+  - [x] Validar `dotnet test`
+  - [x] Validar `npm run build`
+  - [x] Validar `docker compose up --build -d` (`/health` 200) + `docker compose down`
+  - [x] Atualizar `PENDENCIAS.md` + `DIARIO_DESENVOLVIMENTO.md` + commit + push
 
 - [ ] **Sub-atividade 3 — Terraform AWS em `infra/terraform/`**
   - [ ] VPC com subnets públicas (sem NAT p/ demo)
@@ -48,4 +48,4 @@ Referência validada: Fase 1 Azure em `/home/wmaldonado/lab/agents/azure-enterpr
 ---
 
 ## Próxima ação
-Concluir Sub-atividade 1 (scaffold & governança) e iniciar Sub-atividade 2 (Núcleo App + Docker).
+Iniciar Sub-atividade 3 — Terraform AWS em `infra/terraform/`.
